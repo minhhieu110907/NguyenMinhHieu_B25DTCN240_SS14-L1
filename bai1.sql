@@ -168,25 +168,26 @@ INSERT INTO Wallets (patient_id, balance, status) VALUES
 (3, 1000000.00, 'Inactive'); -- Test Case 2: Nhiều tiền nhưng thẻ bị khóa
 
 
+DELIMITER //
 
-DELIMITER // 
-
-CREATE TRIGGER PreventPastAppointments
-BEFORE UPDATE ON Appointments
-FOR EACH ROW 
-BEGIN 
-	IF NEW.appointment_date < NOW() THEN
-		SIGNAL SQLSTATE '45000'
-        SET MESSAGE_TEXT = 'Lỗi: Không thể đặt lịch khám vào thời điểm trong quá khứ!';
-	END IF;
-
+CREATE PROCEDURE PayHospitalFee(IN p_patient_id INT, IN p_amount DECIMAL(18,2))
+BEGIN
+	START TRANSACTION;
+	-- Bước 1: Trừ tiền trong ví
+	UPDATE Wallets 
+    SET balance = balance - p_amount 
+    WHERE patient_id = p_patient_id;
+    
+	-- Giả lặp sự cổ hệ thống bắt ngờ xảy ra đây (Cúp điện, rớt mạng...)
+	SIGNAL SQLSTATE '45000' 
+    SET MESSAGE_TEXT='LỖI! Hệ thống gặp sự cổ mạng đột ngột!';
+    ROLLBACK;
+    
+	-- Bước 2: Giảm trử công nợ
+	UPDATE Patient_Invoices SET total_due = total_due - p_amount WHERE patient_id = p_patient_id;
+    COMMIT;
 END //
 
-DELIMITER ;
+-- THỦ TỤC NÀY PHẢI CHO THÊM cơ chế transaction để đảm bảo nếu gặp sự cố ( bị mất điện, rớt mạng ) như trong tình huống giả lập, thao tác trừ tiền sẽ bị hoàn tác, không ảnh hưởng đến tính toàn vẹn dữ liệu.
 
-/* 
-	- OLD đại diện cho giá trị đã cũ đã được lưu trong database trước khi thao tác
-    - NEW đại diện cho giá trị người dùng thêm mới hay cập nhật vào trong database.
-    
-    => Ở đây, khi người dùng update, mệnh đề if lúc này phải dùng NEW để xét.
-*/
+DELIMITER ;
